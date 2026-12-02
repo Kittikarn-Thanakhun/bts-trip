@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowDownUp, ArrowRight, ArrowUpRight, BusFront, Clock3, Compass,
-  Footprints, MapPin, Menu, Navigation, Search, TrainFront, X,
+  ArrowDownUp, ArrowUpRight, Clock3, MapPin, Moon, Search, Sun, TrainFront, X,
 } from 'lucide-react'
+import heroImage from './assets/hero-bangkok.jpg'
 import { attractions, categories } from './data/attractions'
+import { translations } from './data/i18n'
 import { lineStations, lines, stationById, stations } from './data/stations'
 import MapView from './MapView'
 import './App.css'
@@ -50,27 +51,42 @@ function findRoute(originId, destinationId) {
   }
 }
 
-function SearchBox({ value, onChange, onChoose }) {
+function SearchBox({ value, onChange, onChoose, lang, t }) {
   const matches = useMemo(() => {
     const query = value.trim().toLowerCase()
     if (!query) return []
     const stationMatches = stations
       .filter((station) => `${station.name} ${station.nameTh} ${station.code}`.toLowerCase().includes(query))
       .slice(0, 4)
-      .map((station) => ({ type: 'station', id: station.id, label: station.name, detail: station.code, stationId: station.id }))
+      .map((station) => ({
+        type: 'station',
+        id: station.id,
+        label: lang === 'th' ? station.nameTh : station.name,
+        detail: `${station.code} · ${lang === 'th' ? station.name : station.nameTh}`,
+        stationId: station.id,
+      }))
     const attractionMatches = attractions
-      .filter((place) => `${place.name} ${place.category}`.toLowerCase().includes(query))
+      .filter((place) => `${place.name} ${place.nameTh} ${place.category}`.toLowerCase().includes(query))
       .slice(0, 4)
-      .map((place) => ({ type: 'place', id: place.id, label: place.name, detail: `Near ${stationById[place.stationId].name}`, stationId: place.stationId, place }))
+      .map((place) => {
+        const st = stationById[place.stationId]
+        return {
+          type: 'place',
+          id: place.id,
+          label: lang === 'th' ? place.nameTh : place.name,
+          detail: `${t.search.near} ${lang === 'th' ? st.nameTh : st.name}`,
+          stationId: place.stationId,
+        }
+      })
     return [...attractionMatches, ...stationMatches].slice(0, 6)
-  }, [value])
+  }, [value, lang, t])
 
   return (
     <div className="search-wrap">
-      <Search size={19} aria-hidden="true" />
+      <Search size={18} aria-hidden="true" className="search-icon" />
       <input
-        aria-label="Search stations and attractions"
-        placeholder="Search a station or a place..."
+        aria-label={t.search.ariaLabel}
+        placeholder={t.search.placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
@@ -78,13 +94,32 @@ function SearchBox({ value, onChange, onChoose }) {
           if (event.key === 'Escape') onChange('')
         }}
       />
-      {value && <button className="clear-search" onClick={() => onChange('')} aria-label="Clear search"><X size={16} /></button>}
+      {value && (
+        <button
+          type="button"
+          className="clear-search"
+          onClick={() => onChange('')}
+          aria-label={t.search.clear}
+        >
+          <X size={15} />
+        </button>
+      )}
       {matches.length > 0 && (
         <div className="suggestions" role="listbox">
           {matches.map((match) => (
-            <button key={`${match.type}-${match.id}`} role="option" onClick={() => onChoose(match)}>
-              <span className="suggestion-icon">{match.type === 'place' ? <MapPin size={16} /> : <TrainFront size={16} />}</span>
-              <span><strong>{match.label}</strong><small>{match.detail}</small></span>
+            <button
+              type="button"
+              key={`${match.type}-${match.id}`}
+              role="option"
+              onClick={() => onChoose(match)}
+            >
+              <span className="suggestion-icon">
+                {match.type === 'place' ? <MapPin size={15} /> : <TrainFront size={15} />}
+              </span>
+              <span>
+                <strong>{match.label}</strong>
+                <small>{match.detail}</small>
+              </span>
               <ArrowUpRight size={15} className="suggestion-arrow" />
             </button>
           ))}
@@ -94,242 +129,380 @@ function SearchBox({ value, onChange, onChoose }) {
   )
 }
 
-function AttractionCard({ place, onSelect }) {
-  const [imageFailed, setImageFailed] = useState(false)
-  return (
-    <article className="place-card">
-      <button className="place-image-button" onClick={() => onSelect(place)} aria-label={`Show station guide for ${place.name}`}>
-        {!imageFailed
-          ? <img src={place.image} alt="" loading="lazy" onError={() => setImageFailed(true)} />
-          : <span className="image-fallback"><MapPin size={22} /></span>}
-        <span className={`place-type ${place.direct ? 'direct' : ''}`}>{place.direct ? 'Connected' : place.category}</span>
-      </button>
-      <div className="place-copy">
-        <div className="place-title-row">
-          <h3>{place.name}</h3>
-          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.name} Bangkok`)}`} target="_blank" rel="noreferrer" aria-label={`Open ${place.name} in Google Maps`}><ArrowUpRight size={16} /></a>
-        </div>
-        <p>{place.description}</p>
-        <div className="place-distance"><Footprints size={14} /> {place.distance}<span>·</span>{place.category}</div>
-      </div>
-    </article>
-  )
-}
-
-function StationDetails({ station, places, onSelectPlace }) {
-  const stationLines = station.lineIds.map((id) => lines.find((line) => line.id === id))
-  return (
-    <div className="station-details">
-      <div className="station-heading">
-        <span className="station-code">{station.code}</span>
-        <h2>{station.name}</h2>
-        <p className="thai-name">{station.nameTh}</p>
-        <div className="station-line-badges">
-          {stationLines.map((line) => <span key={line.id}><i style={{ backgroundColor: line.color }} />{line.name}</span>)}
-        </div>
-      </div>
-      <div className="nearby-heading">
-        <div><h3>Worth a stop</h3><span>{places.length} {places.length === 1 ? 'place' : 'places'} nearby</span></div>
-        <Compass size={18} />
-      </div>
-      {places.length
-        ? <div className="place-list">{places.map((place) => <AttractionCard key={place.id} place={place} onSelect={onSelectPlace} />)}</div>
-        : <div className="empty-places"><MapPin size={20} /><strong>Nothing curated here yet</strong><span>Try a nearby station or search for a place across the network.</span></div>}
-      <p className="estimate-note">Walking distances are approximate; check locations and signs on arrival. Connected locations have direct station or skywalk access.</p>
-    </div>
-  )
-}
-
-function RoutePlanner({ origin, destination, setOrigin, setDestination, route, onStationSelect }) {
-  const changeStation = (event, setter) => setter(event.target.value)
+function RoutePlanner({ origin, destination, setOrigin, setDestination, route, onStationSelect, onClose, lang, t }) {
   const transferIndexes = route?.lineIds.reduce((indexes, lineId, index, lineIds) => {
     if (index > 0 && lineId !== lineIds[index - 1]) indexes.push(index)
     return indexes
   }, []) ?? []
 
   return (
-    <div className="route-planner">
-      <div className="route-selectors">
-        <div className="route-inputs">
-          <label><span className="route-dot origin-dot" />From
-            <select value={origin} onChange={(event) => changeStation(event, setOrigin)}>{stations.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}</select>
-          </label>
-          <button className="swap-button" onClick={() => { setOrigin(destination); setDestination(origin) }} aria-label="Swap origin and destination"><ArrowDownUp size={16} /></button>
-          <label><span className="route-dot destination-dot" />To
-            <select value={destination} onChange={(event) => changeStation(event, setDestination)}>{stations.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}</select>
-          </label>
-        </div>
-        <button className="show-route-button" onClick={() => onStationSelect(destination)}><Navigation size={16} /> Show route</button>
+    <div className="planner-popover" role="dialog" aria-label={t.tabs.planner}>
+      <div className="planner-popover-header">
+        <span>
+          <TrainFront size={15} />
+          {t.tabs.planner}
+        </span>
+        <button type="button" onClick={onClose} aria-label="Close">
+          <X size={15} />
+        </button>
       </div>
-      {route && (
-        <div className="route-result">
-          <div className="route-summary">
-            <div><strong>{route.stationIds.length - 1}</strong><span>stops</span></div>
-            <div><strong>{route.transfers}</strong><span>{route.transfers === 1 ? 'transfer' : 'transfers'}</span></div>
-            <div><strong>{Math.max(3, (route.stationIds.length - 1) * 2 + route.transfers * 5)} min</strong><span>ride estimate</span></div>
-          </div>
-          <div className="route-station-list">
-            {route.stationIds.map((id, index) => {
-              const station = stationById[id]
-              const line = route.lineIds[index] ? lines.find((item) => item.id === route.lineIds[index]) : lines.find((item) => station.lineIds.includes(item.id))
-              return (
-                <div className="route-station-row" key={`${id}-${index}`}>
-                  <span className="route-timeline"><i style={{ backgroundColor: line?.color }} />{index < route.stationIds.length - 1 && <b style={{ backgroundColor: line?.color }} />}</span>
-                  <button onClick={() => onStationSelect(id)}><strong>{station.name}</strong><small>{line?.name}</small></button>
-                  {transferIndexes.includes(index) && <span className="transfer-tag">Change here</span>}
-                </div>
-              )
-            })}
-          </div>
-          <p className="route-estimate"><Clock3 size={14} /> Ride time is a rough estimate; waiting and walking time are not included.</p>
+
+      <div className="planner-popover-body">
+        <div className="route-inputs">
+          <label>
+            <span className="route-dot origin-dot" />
+            <span className="route-label-text">{t.planner.from}</span>
+            <select value={origin} onChange={(event) => setOrigin(event.target.value)}>
+              {stations.map((station) => (
+                <option key={station.id} value={station.id}>
+                  {station.code} · {lang === 'th' ? station.nameTh : station.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className="swap-button"
+            onClick={() => {
+              setOrigin(destination)
+              setDestination(origin)
+            }}
+            aria-label={t.planner.swap}
+          >
+            <ArrowDownUp size={15} />
+          </button>
+
+          <label>
+            <span className="route-dot destination-dot" />
+            <span className="route-label-text">{t.planner.to}</span>
+            <select value={destination} onChange={(event) => setDestination(event.target.value)}>
+              {stations.map((station) => (
+                <option key={station.id} value={station.id}>
+                  {station.code} · {lang === 'th' ? station.nameTh : station.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-      )}
+
+        {route && (
+          <div className="route-result">
+            <div className="route-summary">
+              <div>
+                <strong>{route.stationIds.length - 1}</strong>
+                <span>{t.planner.stops}</span>
+              </div>
+              <div>
+                <strong>{route.transfers}</strong>
+                <span>{route.transfers === 1 ? t.planner.transfer : t.planner.transfers}</span>
+              </div>
+              <div>
+                <strong>{Math.max(3, (route.stationIds.length - 1) * 2 + route.transfers * 5)} {t.planner.min}</strong>
+                <span>{t.planner.estTime}</span>
+              </div>
+            </div>
+
+            <div className="route-station-list">
+              {route.stationIds.map((id, index) => {
+                const station = stationById[id]
+                const line = route.lineIds[index]
+                  ? lines.find((item) => item.id === route.lineIds[index])
+                  : lines.find((item) => station.lineIds.includes(item.id))
+                return (
+                  <div className="route-station-row" key={`${id}-${index}`}>
+                    <span className="route-timeline">
+                      <i style={{ backgroundColor: line?.color }} />
+                      {index < route.stationIds.length - 1 && <b style={{ backgroundColor: line?.color }} />}
+                    </span>
+                    <button type="button" onClick={() => onStationSelect(id)}>
+                      <strong>{lang === 'th' ? station.nameTh : station.name}</strong>
+                      <small>{t.lines[line?.id] ?? line?.name}</small>
+                    </button>
+                    {transferIndexes.includes(index) && (
+                      <span className="transfer-tag">{t.planner.changeHere}</span>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            <p className="route-estimate">
+              <Clock3 size={13} aria-hidden="true" />
+              <span>{t.planner.note}</span>
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
 function App() {
+  const [lang, setLang] = useState(() => localStorage.getItem('bts-lang') || 'en')
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem('bts-theme')
+    if (saved) return saved
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  })
   const [selectedStationId, setSelectedStationId] = useState('siam')
+  const [popupStationId, setPopupStationId] = useState(null)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All places')
-  const [activeTab, setActiveTab] = useState('explore')
-  const [activeLines, setActiveLines] = useState(lines.map((line) => line.id))
+  const [plannerOpen, setPlannerOpen] = useState(false)
+  const [activeLines, setActiveLines] = useState(() => lines.map((line) => line.id))
   const [origin, setOrigin] = useState('asok')
   const [destination, setDestination] = useState('siam')
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false)
 
-  const selectedStation = stationById[selectedStationId]
+  const t = translations[lang] ?? translations.en
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    document.documentElement.setAttribute('lang', lang)
+    localStorage.setItem('bts-theme', theme)
+    localStorage.setItem('bts-lang', lang)
+  }, [theme, lang])
+
   const route = useMemo(() => findRoute(origin, destination), [origin, destination])
-  const routeStationIds = activeTab === 'directions' ? route?.stationIds ?? [] : []
-  const visiblePlaces = useMemo(() => attractions.filter((place) =>
-    place.stationId === selectedStationId && (category === 'All places' || place.category === category),
-  ), [selectedStationId, category])
-  const chooseSearchResult = (result) => {
-    setSelectedStationId(result.stationId)
-    setSearch('')
-    setMobilePanelOpen(true)
-  }
-  const chooseStation = (id) => {
-    setSelectedStationId(id)
-    setMobilePanelOpen(true)
-  }
-  const chooseAttraction = (place) => {
-    setSelectedStationId(place.stationId)
-  }
-  const toggleLine = (id) => setActiveLines((current) =>
-    current.includes(id) ? current.filter((lineId) => lineId !== id) : [...current, id],
+  const routeStationIds = plannerOpen ? route?.stationIds ?? [] : []
+
+  const filteredDiscover = useMemo(
+    () => attractions.filter((place) => category === 'All places' || place.category === category).slice(0, 6),
+    [category],
   )
 
+  const focusStationOnMap = (stationId) => {
+    setSelectedStationId(stationId)
+    setPopupStationId(stationId)
+    document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const chooseSearchResult = (result) => {
+    setSearch('')
+    focusStationOnMap(result.stationId)
+  }
+
+  const toggleLine = (id) => setActiveLines((current) => (
+    current.includes(id)
+      ? (current.length > 1 ? current.filter((lineId) => lineId !== id) : current)
+      : [...current, id]
+  ))
+
   return (
-    <div className="app-shell min-h-screen">
+    <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#" aria-label="BTS Around home">
-          <span className="brand-mark"><TrainFront size={20} /></span>
-          <span>BTS <b>AROUND</b><small>BANGKOK, YOUR WAY</small></span>
-        </a>
-        <nav className="desktop-nav" aria-label="Main navigation">
-          <a className="active" href="#explore">Explore</a>
-          <a href="#planner" onClick={() => setActiveTab('directions')}>Plan a trip</a>
-          <a href="#about">About</a>
-        </nav>
-        <div className="topbar-right"><span><i /> Updated for today's exploring</span><button className="mobile-menu" onClick={() => setMobilePanelOpen((open) => !open)} aria-label="Toggle station panel"><Menu size={20} /></button></div>
+        <div className="topbar-inner">
+          <a className="brand" href="#top" aria-label="BTS Around home">
+            <span className="brand-mark"><TrainFront size={19} /></span>
+            <span>
+              BTS <b>AROUND</b>
+              <small>{t.brandSub}</small>
+            </span>
+          </a>
+
+          <nav className="desktop-nav" aria-label="Main navigation">
+            <a href="#workspace">{t.nav.map}</a>
+            <a href="#discover">{t.nav.discover}</a>
+            <a href="#workspace" onClick={() => setPlannerOpen(true)}>{t.nav.planner}</a>
+          </nav>
+
+          <div className="topbar-actions">
+            <div className="lang-switch" role="group" aria-label={t.langSwitch}>
+              <button
+                type="button"
+                className={lang === 'th' ? 'active' : ''}
+                onClick={() => setLang('th')}
+              >
+                TH
+              </button>
+              <button
+                type="button"
+                className={lang === 'en' ? 'active' : ''}
+                onClick={() => setLang('en')}
+              >
+                EN
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? t.theme.toLight : t.theme.toDark}
+            >
+              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+          </div>
+        </div>
       </header>
 
-      <main>
-        <section className="intro" id="explore">
-          <div className="intro-copy">
-            <span className="eyebrow"><span /> THE CITY, CONNECTED</span>
-            <h1>Find your next<br /><em>Bangkok</em> moment.</h1>
-            <p>Ride the BTS, find the good stuff. Explore stations and the places worth getting off for.</p>
-          </div>
-          <div className="intro-stats" aria-label="Network overview">
-            <div><strong>3</strong><span>lines</span></div>
-            <i />
-            <div><strong>62</strong><span>stations</span></div>
-            <i />
-            <div><strong>∞</strong><span>ways to explore</span></div>
-          </div>
-        </section>
+      <main id="top" className="page-container">
+        <section className="hero">
+          <div className="hero-copy">
+            <span className="eyebrow">
+              <span className="eyebrow-dot" />
+              {t.hero.eyebrow}
+            </span>
+            <h1>
+              {t.hero.titleStart}
+              <br />
+              <em>{t.hero.titleAccent}</em>
+            </h1>
+            <p className="hero-subtitle">{t.hero.subtitle}</p>
 
-        <section className="workspace">
-          <div className="map-column">
-            <div className="map-toolbar">
-              <SearchBox value={search} onChange={setSearch} onChoose={chooseSearchResult} />
-              <button className={`tab-button ${activeTab === 'explore' ? 'selected' : ''}`} onClick={() => setActiveTab('explore')}><Compass size={16} /> Explore</button>
-              <button className={`tab-button ${activeTab === 'directions' ? 'selected' : ''}`} onClick={() => setActiveTab('directions')}><ArrowRight size={16} /> Directions</button>
+            <div className="hero-search">
+              <SearchBox value={search} onChange={setSearch} onChoose={chooseSearchResult} lang={lang} t={t} />
             </div>
-            <div className="map-frame">
-              <MapView
-                stations={stations}
-                lines={lines}
-                lineStations={lineStations}
-                activeLines={activeLines}
-                selectedStationId={selectedStationId}
-                onSelectStation={chooseStation}
-                routeStationIds={routeStationIds}
-              />
-              <div className="line-legend">
-                {lines.map((line) => (
-                  <button key={line.id} onClick={() => toggleLine(line.id)} className={!activeLines.includes(line.id) ? 'muted' : ''}>
-                    <i style={{ backgroundColor: line.color }} /> {line.name}
-                  </button>
-                ))}
+
+            <div className="hero-stats" aria-label="Network overview">
+              <div>
+                <strong>{t.hero.linesCount}</strong>
+                <span>{t.hero.linesLabel}</span>
+              </div>
+              <i />
+              <div>
+                <strong>{t.hero.stationsCount}</strong>
+                <span>{t.hero.stationsLabel}</span>
+              </div>
+              <i />
+              <div>
+                <strong>{t.hero.placesCount}</strong>
+                <span>{t.hero.placesLabel}</span>
               </div>
             </div>
-            <div className="map-bottom-row">
-              <span><strong>{stations.length} stations</strong> across three BTS lines</span>
-              <span><i className="map-dot selected-dot" /> Selected <i className="map-dot" /> Other stations</span>
-            </div>
-            <div className="quick-stations">
-              <span>Popular stops</span>
-              {['siam', 'asok', 'mo-chit', 'saphan-taksin', 'charoen-nakhon'].map((id) => (
-                <button key={id} onClick={() => chooseStation(id)}>{stationById[id].name}<ArrowUpRight size={12} /></button>
-              ))}
-            </div>
           </div>
 
-          <aside className={`side-panel ${mobilePanelOpen ? 'mobile-open' : ''}`}>
-            <div className="panel-mobile-header">
-              <span>Station guide</span><button onClick={() => setMobilePanelOpen(false)} aria-label="Close station guide"><X size={18} /></button>
-            </div>
-            <div className="panel-tabs">
-              <button className={activeTab === 'explore' ? 'active' : ''} onClick={() => setActiveTab('explore')}><MapPin size={15} /> Station guide</button>
-              <button className={activeTab === 'directions' ? 'active' : ''} onClick={() => setActiveTab('directions')}><BusFront size={15} /> Trip planner</button>
-            </div>
-            {activeTab === 'directions'
-              ? <div id="planner"><RoutePlanner origin={origin} destination={destination} setOrigin={setOrigin} setDestination={setDestination} route={route} onStationSelect={chooseStation} /></div>
-              : <StationDetails station={selectedStation} places={visiblePlaces} onSelectPlace={chooseAttraction} />}
-          </aside>
+          <div className="hero-visual">
+            <img src={heroImage} alt="Bangkok BTS Skytrain and city skyline" />
+            <button
+              type="button"
+              className="hero-visual-badge"
+              onClick={() => focusStationOnMap('siam')}
+            >
+              <div>
+                <small>{t.hero.featuredLabel}</small>
+                <strong>{t.hero.featuredStation}</strong>
+                <span>{t.hero.featuredPlace}</span>
+              </div>
+              <ArrowUpRight size={17} />
+            </button>
+          </div>
         </section>
 
-        <section className="discover-section">
+        <section className="workspace" id="workspace">
+          <div className="map-frame">
+            <MapView
+              stations={stations}
+              lines={lines}
+              lineStations={lineStations}
+              activeLines={activeLines}
+              selectedStationId={selectedStationId}
+              onSelectStation={setSelectedStationId}
+              popupStationId={popupStationId}
+              onPopupStationChange={setPopupStationId}
+              routeStationIds={routeStationIds}
+              attractions={attractions}
+              lang={lang}
+              t={t}
+            />
+
+            <div className="line-legend" aria-label={t.map.legendHint}>
+              {lines.map((line) => (
+                <button
+                  type="button"
+                  key={line.id}
+                  onClick={() => toggleLine(line.id)}
+                  className={!activeLines.includes(line.id) ? 'muted' : ''}
+                >
+                  <i style={{ backgroundColor: line.color }} />
+                  <span>{t.lines[line.id] ?? line.name}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className={`planner-toggle-btn${plannerOpen ? ' active' : ''}`}
+              onClick={() => setPlannerOpen((open) => !open)}
+            >
+              <TrainFront size={15} />
+              <span>{t.tabs.planner}</span>
+            </button>
+
+            {plannerOpen && (
+              <RoutePlanner
+                origin={origin}
+                destination={destination}
+                setOrigin={setOrigin}
+                setDestination={setDestination}
+                route={route}
+                onStationSelect={focusStationOnMap}
+                onClose={() => setPlannerOpen(false)}
+                lang={lang}
+                t={t}
+              />
+            )}
+          </div>
+        </section>
+
+        <section className="discover-section" id="discover">
           <div className="discover-header">
-            <div><span className="eyebrow">MAKE A DAY OF IT</span><h2>Good things, close by.</h2><p>Hand-picked stops within easy reach of the BTS.</p></div>
-            <a href="#explore">Explore the map <ArrowRight size={16} /></a>
+            <div>
+              <span className="eyebrow">{t.discover.eyebrow}</span>
+              <h2>{t.discover.title}</h2>
+              <p>{t.discover.subtitle}</p>
+            </div>
+            <a href="#workspace" className="discover-back-link">
+              {t.discover.exploreMap}
+              <ArrowUpRight size={15} />
+            </a>
           </div>
-          <div className="category-row" role="group" aria-label="Filter attractions by category">
-            {categories.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}</button>)}
-          </div>
-          <div className="discover-grid">
-            {attractions.filter((place) => category === 'All places' || place.category === category).slice(0, 6).map((place) => (
-              <button className="discover-card" key={place.id} onClick={() => { setSelectedStationId(place.stationId); chooseAttraction(place); setActiveTab('explore'); setMobilePanelOpen(true) }}>
-                <img src={place.image} alt="" loading="lazy" />
-                <span className="discover-card-tag">{place.category}</span>
-                <span className="discover-card-copy"><strong>{place.name}</strong><small><MapPin size={12} /> Near {stationById[place.stationId].name}</small></span>
+
+          <div className="category-row" role="group" aria-label="Categories">
+            {categories.map((item) => (
+              <button
+                type="button"
+                key={item}
+                className={category === item ? 'active' : ''}
+                onClick={() => setCategory(item)}
+              >
+                {t.categories[item] ?? item}
               </button>
             ))}
           </div>
-        </section>
 
-        <section className="route-callout" id="about">
-          <div className="callout-icon"><TrainFront size={22} /></div>
-          <div><strong>Make the city yours.</strong><p>Pick a station on the map or search a place to get started.</p></div>
-          <button onClick={() => { setActiveTab('directions'); window.location.hash = 'planner' }}>Plan your journey <ArrowRight size={16} /></button>
+          <div className="discover-grid">
+            {filteredDiscover.map((place) => {
+              const st = stationById[place.stationId]
+              const title = lang === 'th' ? place.nameTh : place.name
+              const stationName = lang === 'th' ? st.nameTh : st.name
+              const distance = lang === 'th' ? place.distanceTh : place.distance
+              return (
+                <button
+                  type="button"
+                  className="discover-card"
+                  key={place.id}
+                  onClick={() => focusStationOnMap(place.stationId)}
+                >
+                  <img src={place.image} alt={title} loading="lazy" />
+                  <span className="discover-card-tag">{t.categories[place.category] ?? place.category}</span>
+                  <span className="discover-card-copy">
+                    <strong>{title}</strong>
+                    <small>
+                      <MapPin size={12} />
+                      {t.discover.nearPrefix} {stationName} · {distance}
+                    </small>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </section>
       </main>
-      <footer>
-        <span>© BTS AROUND <i>·</i> Made for curious city days.</span>
-        <span>Station order is a curated snapshot; attraction walking distances are estimates.</span>
+
+      <footer className="site-footer">
+        <span>{t.footer.copy}</span>
+        <span>{t.footer.disclaimer}</span>
       </footer>
     </div>
   )
