@@ -1,7 +1,7 @@
 export const lines = [
-  { id: 'sukhumvit', name: 'Sukhumvit Line', color: '#78b82a', short: 'S' },
-  { id: 'silom', name: 'Silom Line', color: '#007a4d', short: 'Si' },
-  { id: 'gold', name: 'Gold Line', color: '#c69a35', short: 'G' },
+  { id: 'sukhumvit', name: 'Sukhumvit Line', nameTh: 'สายสุขุมวิท', color: '#78b82a', short: 'S' },
+  { id: 'silom', name: 'Silom Line', nameTh: 'สายสีลม', color: '#007a4d', short: 'Si' },
+  { id: 'gold', name: 'Gold Line', nameTh: 'สายสีทอง', color: '#c69a35', short: 'G' },
 ]
 
 const stationRows = [
