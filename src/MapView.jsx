@@ -1,10 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Footprints, MapPin, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Layers, Maximize2, Minus, Plus, Sparkles } from 'lucide-react'
+import { attractionsByStation, popularStationIds } from './data/attractions'
+import { stationById } from './data/stations'
 
 const VIEWBOX_WIDTH = 1000
 const VIEWBOX_HEIGHT = 980
+const MIN_ZOOM = 0.85
+const MAX_ZOOM = 2.8
 
-// Coordinates and label placements modeled after the Bangkok Mass Transit schematic map.
+// Schematic coordinates modeled after the Bangkok Mass Transit network map
 const STATION_LAYOUT = {
   // BTS Sukhumvit Line (North)
   'khu-khot': { x: 660, y: 55, label: 'right' },
@@ -30,7 +34,7 @@ const STATION_LAYOUT = {
   'victory-monument': { x: 496, y: 496, label: 'left' },
   'phaya-thai': { x: 496, y: 521, label: 'left', interchange: '#8b2635' },
   'ratchathewi': { x: 496, y: 543, label: 'left' },
-  'siam': { x: 496, y: 568, label: 'top-right', major: true },
+  'siam': { x: 496, y: 568, label: 'top-left', major: true },
 
   // BTS Sukhumvit Line (East & South)
   'chit-lom': { x: 530, y: 568, label: 'top' },
@@ -77,7 +81,6 @@ const STATION_LAYOUT = {
   'khlong-san': { x: 416, y: 678, label: 'left' },
 }
 
-// Secondary Bangkok transit lines rendered as subtle schematic context from the reference map.
 const CONTEXT_LINES = [
   {
     id: 'mrt-pink',
@@ -200,38 +203,51 @@ function roundedSchematicPath(points, radius = 10) {
 function getLabelProps(placement) {
   switch (placement) {
     case 'left':
-      return { dx: -9, dy: 3, anchor: 'end' }
+      return { dx: -11, dy: 3, anchor: 'end' }
     case 'top':
-      return { dx: 0, dy: -9, anchor: 'middle' }
+      return { dx: 0, dy: -11, anchor: 'middle' }
     case 'bottom':
-      return { dx: 0, dy: 14, anchor: 'middle' }
+      return { dx: 0, dy: 16, anchor: 'middle' }
     case 'top-left':
-      return { dx: -9, dy: -8, anchor: 'end' }
+      return { dx: -10, dy: -9, anchor: 'end' }
     case 'top-right':
-      return { dx: 9, dy: -8, anchor: 'start' }
+      return { dx: 11, dy: -9, anchor: 'start' }
     case 'bottom-right':
-      return { dx: 9, dy: 12, anchor: 'start' }
+      return { dx: 11, dy: 13, anchor: 'start' }
     case 'bottom-left':
-      return { dx: -9, dy: 12, anchor: 'end' }
+      return { dx: -10, dy: 13, anchor: 'end' }
     case 'right':
     default:
-      return { dx: 9, dy: 3, anchor: 'start' }
+      return { dx: 11, dy: 3, anchor: 'start' }
   }
 }
 
-function StationNode({ station, layout, color, selected, onSelect, lang }) {
+function StationNode({
+  station,
+  layout,
+  color,
+  selected,
+  onRoute,
+  routeRole,
+  placeCount,
+  onSelect,
+  lang,
+}) {
   const { dx, dy, anchor } = getLabelProps(layout.label)
   const isInterchange = station.lineIds.length > 1 || Boolean(layout.interchange)
   const labelText = lang === 'th' ? station.nameTh : station.name
-  const fontSize = layout.major ? 10 : labelText.length > 22 ? 7.5 : 8.5
+  const fontSize = layout.major || selected ? 10.2 : labelText.length > 22 ? 7.6 : 8.7
 
   return (
     <g
-      className={`schematic-station${selected ? ' selected' : ''}`}
+      className={`schematic-station${selected ? ' selected' : ''}${onRoute ? ' on-route' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${labelText} (${station.code})`}
-      onClick={() => onSelect(station.id)}
+      onClick={(event) => {
+        event.stopPropagation()
+        onSelect(station.id)
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
@@ -239,29 +255,31 @@ function StationNode({ station, layout, color, selected, onSelect, lang }) {
         }
       }}
     >
-      <title>{labelText} ({station.code})</title>
+      <title>{labelText} ({station.code}) · {placeCount}</title>
+      {/* Generous invisible hit area for effortless tap/click */}
+      <circle cx={layout.x} cy={layout.y} r="13" className="station-hit-target" />
+
       {selected && (
-        <circle
-          className="station-selection-halo"
-          cx={layout.x}
-          cy={layout.y}
-          r={isInterchange ? 10.5 : 8.5}
-        />
+        <>
+          <circle className="station-selection-pulse" cx={layout.x} cy={layout.y} r={14} />
+          <circle className="station-selection-halo" cx={layout.x} cy={layout.y} r={isInterchange ? 10.5 : 8.8} />
+        </>
       )}
+
       {isInterchange ? (
         <>
           <circle
             cx={layout.x}
             cy={layout.y}
-            r={selected ? 6.5 : 5.5}
+            r={selected ? 6.8 : 5.8}
             fill="var(--map-bg)"
             stroke={selected ? 'var(--accent)' : layout.interchange ?? color}
-            strokeWidth="2.2"
+            strokeWidth="2.4"
           />
           <circle
             cx={layout.x}
             cy={layout.y}
-            r={2.3}
+            r={2.5}
             fill={selected ? 'var(--accent)' : color}
           />
         </>
@@ -270,10 +288,20 @@ function StationNode({ station, layout, color, selected, onSelect, lang }) {
           className="station-node"
           cx={layout.x}
           cy={layout.y}
-          r={selected ? 5 : 3.6}
+          r={selected ? 5.6 : onRoute ? 4.8 : 4.2}
           fill={selected ? 'var(--accent)' : color}
         />
       )}
+
+      {routeRole && (
+        <g className={`route-endpoint-pin is-${routeRole}`} transform={`translate(${layout.x}, ${layout.y - 16})`}>
+          <rect x="-9" y="-9" width="18" height="15" rx="5" />
+          <text x="0" y="2" textAnchor="middle" fontSize="8.5" fontWeight="800">
+            {routeRole === 'origin' ? 'A' : 'B'}
+          </text>
+        </g>
+      )}
+
       <text
         x={layout.x + dx}
         y={layout.y + dy}
@@ -282,6 +310,7 @@ function StationNode({ station, layout, color, selected, onSelect, lang }) {
         className="station-label"
       >
         {labelText}
+        {selected && placeCount > 0 ? ` (${placeCount})` : ''}
       </text>
     </g>
   )
@@ -292,78 +321,167 @@ export default function MapView({
   lines,
   lineStations,
   activeLines,
+  onToggleLine,
   selectedStationId,
   onSelectStation,
-  popupStationId,
-  onPopupStationChange,
-  routeStationIds,
-  attractions = [],
-  lang = 'en',
+  routeStationIds = [],
+  centerSignal = 0,
+  lang = 'th',
   t,
 }) {
-  const [zoom, setZoom] = useState(1)
-  const [pan, setPan] = useState({ x: 0, y: 0 })
-  const [popupPos, setPopupPos] = useState(null)
-  const dragRef = useRef(null)
+  const [zoom, setZoom] = useState(1.36)
+  const [pan, setPan] = useState({ x: 0, y: -95 })
+  const [isPanning, setIsPanning] = useState(false)
+  const [animateTransform, setAnimateTransform] = useState(false)
+  const [showContextLines, setShowContextLines] = useState(true)
+
   const viewportRef = useRef(null)
-  const svgRef = useRef(null)
-
-  const popupStation = useMemo(() => {
-    const found = stations.find((station) => station.id === popupStationId)
-    if (!found) return null
-    return found.lineIds.some((lineId) => activeLines.includes(lineId)) ? found : null
-  }, [stations, popupStationId, activeLines])
-
-  const popupPlaces = useMemo(
-    () => (popupStationId ? attractions.filter((place) => place.stationId === popupStationId) : []),
-    [attractions, popupStationId],
-  )
+  const pointersRef = useRef(new Map())
+  const dragStateRef = useRef(null)
+  const pinchStateRef = useRef(null)
+  const zoomRef = useRef(zoom)
+  const panRef = useRef(pan)
 
   useEffect(() => {
-    if (!popupStationId) return undefined
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onPopupStationChange(null)
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [popupStationId, onPopupStationChange])
+    zoomRef.current = zoom
+    panRef.current = pan
+  }, [zoom, pan])
 
-  useLayoutEffect(() => {
-    const updatePopupPosition = () => {
-      if (!popupStationId || !svgRef.current || !viewportRef.current) {
-        setPopupPos(null)
-        return
-      }
-      const layout = STATION_LAYOUT[popupStationId]
-      const ctm = svgRef.current.getScreenCTM()
-      if (!layout || !ctm) {
-        setPopupPos(null)
-        return
-      }
-      const rect = viewportRef.current.getBoundingClientRect()
-      const point = svgRef.current.createSVGPoint()
-      point.x = layout.x
-      point.y = layout.y
-      const screenPoint = point.matrixTransform(ctm)
-      const localX = screenPoint.x - rect.left
-      const localY = screenPoint.y - rect.top
+  const clampZoom = (val) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(val.toFixed(2))))
 
-      const cardWidth = Math.min(340, rect.width - 24)
-      const cardHeight = 290
-      const preferLeft = localX > rect.width * 0.58
-      const rawLeft = preferLeft ? localX - cardWidth - 16 : localX + 16
-      const rawTop = localY - 32
+  const centerOnStation = useCallback((stationId, targetZoom = null) => {
+    const layout = STATION_LAYOUT[stationId]
+    const viewport = viewportRef.current
+    if (!layout || !viewport) return
 
-      setPopupPos({
-        left: Math.max(12, Math.min(rawLeft, rect.width - cardWidth - 12)),
-        top: Math.max(12, Math.min(rawTop, rect.height - cardHeight - 12)),
+    const rect = viewport.getBoundingClientRect()
+    const baseScale = Math.min(rect.width / VIEWBOX_WIDTH, rect.height / VIEWBOX_HEIGHT)
+    const nextZoom = targetZoom !== null ? clampZoom(targetZoom) : Math.max(zoomRef.current, 1.32)
+
+    const offsetX = (VIEWBOX_WIDTH / 2 - layout.x) * baseScale * nextZoom
+    const offsetY = (VIEWBOX_HEIGHT / 2 - layout.y) * baseScale * nextZoom
+
+    setAnimateTransform(true)
+    setZoom(nextZoom)
+    setPan({ x: offsetX, y: offsetY })
+  }, [])
+
+  // Auto-center smoothly whenever a station is deliberately focused (search/explore/drawer nav/click)
+  useEffect(() => {
+    if (!selectedStationId || centerSignal === 0) return
+    centerOnStation(selectedStationId)
+  }, [selectedStationId, centerSignal, centerOnStation])
+
+  // Native non-passive wheel listener for cursor-anchored smooth zoom
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return undefined
+
+    const handleWheel = (event) => {
+      event.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const cx = event.clientX - rect.left - rect.width / 2
+      const cy = event.clientY - rect.top - rect.height / 2
+
+      const prevZoom = zoomRef.current
+      const factor = event.deltaY < 0 ? 1.14 : 0.88
+      const nextZoom = clampZoom(prevZoom * factor)
+      if (nextZoom === prevZoom) return
+
+      const ratio = nextZoom / prevZoom
+      const prevPan = panRef.current
+      setAnimateTransform(false)
+      setZoom(nextZoom)
+      setPan({
+        x: cx - (cx - prevPan.x) * ratio,
+        y: cy - (cy - prevPan.y) * ratio,
       })
     }
 
-    updatePopupPosition()
-    window.addEventListener('resize', updatePopupPosition)
-    return () => window.removeEventListener('resize', updatePopupPosition)
-  }, [popupStationId, zoom, pan])
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => el.removeEventListener('wheel', handleWheel)
+  }, [])
+
+  const handlePointerDown = (event) => {
+    if (
+      event.target.closest('.schematic-station')
+      || event.target.closest('.map-top-overlay')
+      || event.target.closest('.map-zoom-controls')
+    ) {
+      return
+    }
+
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    setAnimateTransform(false)
+
+    if (pointersRef.current.size === 2) {
+      const [p1, p2] = Array.from(pointersRef.current.values())
+      pinchStateRef.current = {
+        dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+        startZoom: zoomRef.current,
+        startPan: { ...panRef.current },
+        midX: (p1.x + p2.x) / 2,
+        midY: (p1.y + p2.y) / 2,
+      }
+      dragStateRef.current = null
+      return
+    }
+
+    dragStateRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: panRef.current.x,
+      originY: panRef.current.y,
+    }
+    setIsPanning(true)
+  }
+
+  const handlePointerMove = (event) => {
+    if (!pointersRef.current.has(event.pointerId)) return
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+
+    if (pointersRef.current.size === 2 && pinchStateRef.current) {
+      const [p1, p2] = Array.from(pointersRef.current.values())
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+      const scale = dist / Math.max(10, pinchStateRef.current.dist)
+      const nextZoom = clampZoom(pinchStateRef.current.startZoom * scale)
+      const midX = (p1.x + p2.x) / 2
+      const midY = (p1.y + p2.y) / 2
+      setZoom(nextZoom)
+      setPan({
+        x: pinchStateRef.current.startPan.x + (midX - pinchStateRef.current.midX),
+        y: pinchStateRef.current.startPan.y + (midY - pinchStateRef.current.midY),
+      })
+      return
+    }
+
+    if (!dragStateRef.current) return
+    setPan({
+      x: dragStateRef.current.originX + (event.clientX - dragStateRef.current.startX),
+      y: dragStateRef.current.originY + (event.clientY - dragStateRef.current.startY),
+    })
+  }
+
+  const handlePointerUp = (event) => {
+    pointersRef.current.delete(event.pointerId)
+    if (pointersRef.current.size < 2) pinchStateRef.current = null
+    if (pointersRef.current.size === 0) {
+      dragStateRef.current = null
+      setIsPanning(false)
+    }
+  }
+
+  const resetView = () => {
+    setAnimateTransform(true)
+    setZoom(1.22)
+    setPan({ x: 0, y: -55 })
+  }
+
+  const stepZoom = (delta) => {
+    setAnimateTransform(true)
+    setZoom((z) => clampZoom(z + delta))
+  }
 
   const linePaths = useMemo(() => Object.fromEntries(
     lines.map((line) => {
@@ -379,69 +497,87 @@ export default function MapView({
     return points.length > 1 ? roundedSchematicPath(points, 12) : ''
   }, [routeStationIds])
 
-  const handleStationSelect = (id) => {
-    onSelectStation(id)
-    onPopupStationChange(id)
-  }
-
-  const handlePointerDown = (event) => {
-    if (
-      event.target.closest('.schematic-station')
-      || event.target.closest('.station-popup')
-      || event.target.closest('.map-zoom-controls')
-      || event.target.closest('.planner-popover')
-      || event.target.closest('.planner-toggle-btn')
-    ) {
-      return
-    }
-    dragRef.current = {
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: pan.x,
-      originY: pan.y,
-      moved: false,
-    }
-  }
-
-  const handlePointerMove = (event) => {
-    if (!dragRef.current) return
-    const dx = event.clientX - dragRef.current.startX
-    const dy = event.clientY - dragRef.current.startY
-    if (Math.hypot(dx, dy) > 3) dragRef.current.moved = true
-    setPan({
-      x: dragRef.current.originX + dx,
-      y: dragRef.current.originY + dy,
-    })
-  }
-
-  const handlePointerUp = () => {
-    if (dragRef.current && !dragRef.current.moved) {
-      onPopupStationChange(null)
-    }
-    dragRef.current = null
-  }
-
-  const resetView = () => {
-    setZoom(1)
-    setPan({ x: 0, y: 0 })
-  }
+  const routeSet = useMemo(() => new Set(routeStationIds), [routeStationIds])
+  const routeOrigin = routeStationIds.length > 1 ? routeStationIds[0] : null
+  const routeDestination = routeStationIds.length > 1 ? routeStationIds[routeStationIds.length - 1] : null
 
   return (
     <div
       ref={viewportRef}
-      className="schematic-viewport"
+      className={`schematic-viewport${isPanning ? ' is-panning' : ''}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerLeave={() => { dragRef.current = null }}
+      onPointerCancel={handlePointerUp}
     >
+      {/* Top floating controls stack (never overlaps on narrow screens) */}
+      <div className="map-top-overlay">
+        <div className="map-floating-controls">
+          <div className="map-line-chips" role="group" aria-label={t.map.legendHint}>
+            {lines.map((line) => {
+              const active = activeLines.includes(line.id)
+              return (
+                <button
+                  key={line.id}
+                  type="button"
+                  className={`map-line-chip${active ? ' is-active' : ' is-muted'}`}
+                  onClick={() => onToggleLine(line.id)}
+                  aria-pressed={active}
+                >
+                  <i style={{ backgroundColor: line.color }} />
+                  <span>{t.lines[line.id] ?? line.name}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <button
+            type="button"
+            className={`map-context-chip${showContextLines ? ' is-active' : ''}`}
+            onClick={() => setShowContextLines((v) => !v)}
+            aria-pressed={showContextLines}
+          >
+            <Layers size={13} />
+            <span>{t.map.contextLines}</span>
+          </button>
+        </div>
+
+        {/* Popular station quick-jump pills */}
+        <div className="map-popular-bar" aria-label={t.map.popularLabel}>
+          <span className="popular-bar-label">
+            <Sparkles size={12} />
+            {t.map.popularLabel}
+          </span>
+          <div className="popular-chips-scroll">
+            {popularStationIds.map((stId) => {
+              const st = stationById[stId]
+              if (!st) return null
+              const isSelected = selectedStationId === stId
+              return (
+                <button
+                  key={stId}
+                  type="button"
+                  className={`popular-chip${isSelected ? ' is-active' : ''}`}
+                  onClick={() => {
+                    onSelectStation(stId)
+                    centerOnStation(stId, 1.48)
+                  }}
+                >
+                  <b>{st.code.split(' ')[0]}</b>
+                  <span>{lang === 'th' ? st.nameTh : st.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
       <svg
-        ref={svgRef}
-        className="schematic-map"
+        className={`schematic-map${animateTransform ? ' is-animated' : ''}`}
         viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`}
         preserveAspectRatio="xMidYMid meet"
         role="group"
-        aria-label="Interactive schematic map of BTS routes and stations"
+        aria-label={t.map.ariaLabel}
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transformOrigin: 'center center',
@@ -451,20 +587,22 @@ export default function MapView({
           <path d={CHAO_PHRAYA_RIVER} className="chao-phraya-river" />
         </g>
 
-        <g className="context-network-layer" aria-hidden="true">
-          {CONTEXT_LINES.map((line) => (
-            <path
-              key={line.id}
-              d={roundedSchematicPath(line.points, 12)}
-              fill="none"
-              stroke={line.color}
-              strokeWidth={line.width}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.34"
-            />
-          ))}
-        </g>
+        {showContextLines && (
+          <g className="context-network-layer" aria-hidden="true">
+            {CONTEXT_LINES.map((line) => (
+              <path
+                key={line.id}
+                d={roundedSchematicPath(line.points, 12)}
+                fill="none"
+                stroke={line.color}
+                strokeWidth={line.width}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.28"
+              />
+            ))}
+          </g>
+        )}
 
         <g className="route-layer">
           {lines
@@ -475,13 +613,19 @@ export default function MapView({
                 d={linePaths[line.id]}
                 fill="none"
                 stroke={line.color}
-                strokeWidth={line.id === 'gold' ? 5.5 : 6.5}
+                strokeWidth={line.id === 'gold' ? 5.8 : 7}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 className="schematic-route"
+                opacity={routePath ? 0.32 : 1}
               />
             ))}
-          {routePath && <path d={routePath} className="planned-route" />}
+          {routePath && (
+            <>
+              <path d={routePath} className="planned-route-glow" />
+              <path d={routePath} className="planned-route" />
+            </>
+          )}
         </g>
 
         <g className="station-layer">
@@ -493,6 +637,12 @@ export default function MapView({
               const line = lines.find(
                 (item) => station.lineIds.includes(item.id) && activeLines.includes(item.id),
               )
+              const count = (attractionsByStation[station.id] ?? []).length
+              const routeRole = station.id === routeOrigin
+                ? 'origin'
+                : station.id === routeDestination
+                  ? 'destination'
+                  : null
               return (
                 <StationNode
                   key={station.id}
@@ -500,7 +650,13 @@ export default function MapView({
                   layout={layout}
                   color={line?.color ?? '#78b82a'}
                   selected={station.id === selectedStationId}
-                  onSelect={handleStationSelect}
+                  onRoute={routeSet.has(station.id)}
+                  routeRole={routeRole}
+                  placeCount={count}
+                  onSelect={(id) => {
+                    onSelectStation(id)
+                    centerOnStation(id)
+                  }}
                   lang={lang}
                 />
               )
@@ -508,117 +664,40 @@ export default function MapView({
         </g>
       </svg>
 
-      {popupStation && popupPos && (
-        <div
-          className="station-popup"
-          role="dialog"
-          aria-label={lang === 'th' ? popupStation.nameTh : popupStation.name}
-          style={{ left: `${popupPos.left}px`, top: `${popupPos.top}px` }}
-        >
-          <div className="station-popup-header">
-            <div>
-              <div className="station-popup-badges">
-                <span className="station-popup-code">{popupStation.code}</span>
-                {popupStation.lineIds.map((lineId) => {
-                  const line = lines.find((item) => item.id === lineId)
-                  return line ? (
-                    <span key={line.id} className="station-popup-line">
-                      <i style={{ backgroundColor: line.color }} />
-                      {t?.lines?.[line.id] ?? line.name}
-                    </span>
-                  ) : null
-                })}
-              </div>
-              <h4>{lang === 'th' ? popupStation.nameTh : popupStation.name}</h4>
-              <p>{lang === 'th' ? popupStation.name : popupStation.nameTh}</p>
-            </div>
-            <button
-              type="button"
-              className="station-popup-close"
-              onClick={() => onPopupStationChange(null)}
-              aria-label={t?.map?.closePopup ?? 'Close station popup'}
-            >
-              <X size={14} />
-            </button>
-          </div>
+      {/* Subtle hint badge bottom-left (desktop) */}
+      <div className="map-hint-pill" aria-hidden="true">
+        <span>{t.map.tapHint}</span>
+      </div>
 
-          <div className="station-popup-body">
-            {popupPlaces.length > 0 ? (
-              <ul className="station-popup-list">
-                {popupPlaces.map((place) => {
-                  const placeTitle = lang === 'th' ? place.nameTh : place.name
-                  const placeDesc = lang === 'th' ? place.descriptionTh : place.description
-                  const placeDist = lang === 'th' ? place.distanceTh : place.distance
-                  return (
-                    <li key={place.id} className="station-popup-item">
-                      {place.image && (
-                        <img
-                          className="station-popup-thumb"
-                          src={place.image}
-                          alt={placeTitle}
-                          loading="lazy"
-                        />
-                      )}
-                      <div className="station-popup-item-content">
-                        <div className="station-popup-item-top">
-                          <strong>{placeTitle}</strong>
-                          <a
-                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.name} Bangkok`)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="station-popup-maplink"
-                            aria-label={`${placeTitle} — ${t?.station?.openMaps ?? 'Open in Google Maps'}`}
-                          >
-                            <ArrowUpRight size={13} />
-                          </a>
-                        </div>
-                        <p className="station-popup-desc">{placeDesc}</p>
-                        <div className="station-popup-meta">
-                          <span className={`station-popup-tag${place.direct ? ' direct' : ''}`}>
-                            {place.direct
-                              ? (t?.station?.connected ?? 'Connected')
-                              : (t?.categories?.[place.category] ?? place.category)}
-                          </span>
-                          <span className="station-popup-distance">
-                            <Footprints size={11} aria-hidden="true" />
-                            <span>{placeDist}</span>
-                          </span>
-                        </div>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <div className="station-popup-empty">
-                <MapPin size={14} aria-hidden="true" />
-                <span>{t?.map?.emptyPopup ?? 'No curated attractions listed near this station yet.'}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
+      {/* Bottom-right zoom controls */}
       <div className="map-zoom-controls" aria-label="Map zoom controls">
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.25).toFixed(2)))}
-          aria-label={t?.map?.zoomIn ?? 'Zoom in'}
+          onClick={() => stepZoom(0.25)}
+          disabled={zoom >= MAX_ZOOM}
+          aria-label={t.map.zoomIn}
+          title={t.map.zoomIn}
         >
-          +
+          <Plus size={15} />
+        </button>
+        <span className="map-zoom-pct">{Math.round(zoom * 100)}%</span>
+        <button
+          type="button"
+          onClick={() => stepZoom(-0.25)}
+          disabled={zoom <= MIN_ZOOM}
+          aria-label={t.map.zoomOut}
+          title={t.map.zoomOut}
+        >
+          <Minus size={15} />
         </button>
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(0.8, +(z - 0.25).toFixed(2)))}
-          aria-label={t?.map?.zoomOut ?? 'Zoom out'}
+          onClick={resetView}
+          aria-label={t.map.reset}
+          title={t.map.reset}
         >
-          −
+          <Maximize2 size={14} />
         </button>
-        {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
-          <button type="button" onClick={resetView} aria-label={t?.map?.reset ?? 'Reset'}>
-            {t?.map?.reset ?? 'Reset'}
-          </button>
-        )}
       </div>
     </div>
   )

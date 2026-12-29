@@ -1,132 +1,205 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, MapPin, Search, TrainFront, X } from 'lucide-react'
-import { attractions } from '../data/attractions'
-import { stationById, stations } from '../data/stations'
+import { attractions, attractionsByStation } from '../data/attractions'
+import { lines, stationById, stations } from '../data/stations'
 
-export default function SearchBox({ lang, onChoose, t }) {
+export default function SearchBox({ onSelectStation, onSelectPlace, lang, t }) {
   const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(-1)
   const [open, setOpen] = useState(false)
-  const rootRef = useRef(null)
-  const listId = useId()
-  const matches = useMemo(() => {
-    const searchTerm = query.trim().toLocaleLowerCase()
-    if (!searchTerm) return []
-    const stationMatches = stations
-      .filter((station) => `${station.name} ${station.nameTh} ${station.code}`.toLocaleLowerCase().includes(searchTerm))
-      .slice(0, 4)
-      .map((station) => ({
-        type: 'station',
-        id: station.id,
-        stationId: station.id,
-        label: lang === 'th' ? station.nameTh : station.name,
-        detail: station.code,
-      }))
-    const attractionMatches = attractions
-      .filter((place) => `${place.name} ${place.nameTh} ${place.category} ${place.categoryTh}`.toLocaleLowerCase().includes(searchTerm))
-      .slice(0, 4)
-      .map((place) => ({
-        type: 'place',
-        id: place.id,
-        stationId: place.stationId,
-        label: lang === 'th' ? place.nameTh : place.name,
-        detail: `${t('near')} ${lang === 'th' ? stationById[place.stationId].nameTh : stationById[place.stationId].name}`,
-      }))
-    return [...attractionMatches, ...stationMatches].slice(0, 6)
-  }, [lang, query, t])
+  const [activeIndex, setActiveIndex] = useState(0)
+  const wrapRef = useRef(null)
 
   useEffect(() => {
-    const closeOnOutsideClick = (event) => {
-      if (!rootRef.current?.contains(event.target)) setOpen(false)
+    const handleClickOutside = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) {
+        setOpen(false)
+      }
     }
-    document.addEventListener('pointerdown', closeOnOutsideClick)
-    return () => document.removeEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('pointerdown', handleClickOutside)
+    return () => document.removeEventListener('pointerdown', handleClickOutside)
   }, [])
 
-  const choose = (item) => {
-    onChoose(item)
+  const { stationMatches, placeMatches, flatResults } = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return { stationMatches: [], placeMatches: [], flatResults: [] }
+
+    const sMatches = stations
+      .filter((st) => `${st.code} ${st.name} ${st.nameTh}`.toLowerCase().includes(q))
+      .slice(0, 4)
+      .map((st) => {
+        const line = lines.find((l) => l.id === st.lineIds[0])
+        const count = (attractionsByStation[st.id] ?? []).length
+        return {
+          type: 'station',
+          id: st.id,
+          stationId: st.id,
+          code: st.code,
+          color: line?.color ?? '#78b82a',
+          label: lang === 'th' ? st.nameTh : st.name,
+          detail: `${lang === 'th' ? st.name : st.nameTh} · ${count} ${t.search.placesCount}`,
+        }
+      })
+
+    const pMatches = attractions
+      .filter((place) => {
+        const st = stationById[place.stationId]
+        const hay = `${place.name} ${place.nameTh} ${place.descriptionTh} ${place.category} ${st?.name ?? ''} ${st?.nameTh ?? ''}`.toLowerCase()
+        return hay.includes(q)
+      })
+      .slice(0, 5)
+      .map((place) => {
+        const st = stationById[place.stationId]
+        return {
+          type: 'place',
+          id: place.id,
+          place,
+          stationId: place.stationId,
+          thumbnail: place.thumbnail || place.image,
+          label: lang === 'th' ? place.nameTh : place.name,
+          detail: `${t.search.near} ${lang === 'th' ? st?.nameTh : st?.name} (${st?.code})`,
+        }
+      })
+
+    return {
+      stationMatches: sMatches,
+      placeMatches: pMatches,
+      flatResults: [...sMatches, ...pMatches],
+    }
+  }, [query, lang, t])
+
+  const handleChoose = (item) => {
     setQuery('')
     setOpen(false)
-    setActiveIndex(-1)
+    if (item.type === 'station') {
+      onSelectStation(item.stationId)
+    } else {
+      onSelectPlace(item.place)
+    }
   }
 
   const handleKeyDown = (event) => {
-    if (event.key === 'ArrowDown' && matches.length) {
+    if (!open || flatResults.length === 0) {
+      if (event.key === 'Escape') {
+        setQuery('')
+        setOpen(false)
+      }
+      return
+    }
+    if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setOpen(true)
-      setActiveIndex((index) => (index + 1) % matches.length)
-    } else if (event.key === 'ArrowUp' && matches.length) {
+      setActiveIndex((prev) => (prev + 1) % flatResults.length)
+    } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      setOpen(true)
-      setActiveIndex((index) => (index <= 0 ? matches.length - 1 : index - 1))
-    } else if (event.key === 'Enter' && matches[activeIndex >= 0 ? activeIndex : 0]) {
+      setActiveIndex((prev) => (prev - 1 + flatResults.length) % flatResults.length)
+    } else if (event.key === 'Enter') {
       event.preventDefault()
-      choose(matches[activeIndex >= 0 ? activeIndex : 0])
+      handleChoose(flatResults[activeIndex] ?? flatResults[0])
     } else if (event.key === 'Escape') {
       setOpen(false)
-      setActiveIndex(-1)
     }
   }
 
-  const expanded = open && Boolean(query.trim())
-  const activeDescendant = activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined
+  const hasQuery = query.trim().length > 0
 
   return (
-    <div className="search-wrap" ref={rootRef}>
-      <Search size={19} aria-hidden="true" />
+    <div className="omni-search" ref={wrapRef}>
+      <Search size={16} className="omni-search-icon" aria-hidden="true" />
       <input
-        role="combobox"
-        aria-label={t('searchLabel')}
-        aria-autocomplete="list"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-activedescendant={activeDescendant}
-        placeholder={t('searchPlaceholder')}
+        type="search"
         value={query}
+        placeholder={t.search.placeholder}
+        aria-label={t.search.ariaLabel}
+        aria-expanded={open && hasQuery}
+        onFocus={() => setOpen(true)}
         onChange={(event) => {
           setQuery(event.target.value)
           setOpen(true)
-          setActiveIndex(-1)
+          setActiveIndex(0)
         }}
-        onFocus={() => setOpen(true)}
         onKeyDown={handleKeyDown}
       />
-      {query && (
+      {hasQuery && (
         <button
           type="button"
-          className="clear-search"
-          onClick={() => { setQuery(''); setOpen(false); setActiveIndex(-1) }}
-          aria-label={t('close')}
+          className="omni-search-clear"
+          onClick={() => {
+            setQuery('')
+            setOpen(false)
+          }}
+          aria-label={t.search.clear}
         >
-          <X size={16} />
+          <X size={14} />
         </button>
       )}
-      {expanded && (
-        <div className="suggestions">
-          {matches.length ? (
-            <ul id={listId} role="listbox" aria-label={t('searchLabel')}>
-              {matches.map((match, index) => (
-                <li key={`${match.type}-${match.id}`}>
-                  <button
-                    id={`${listId}-option-${index}`}
-                    type="button"
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    className={index === activeIndex ? 'active' : ''}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => choose(match)}
-                  >
-                    <span className="suggestion-icon">{match.type === 'place' ? <MapPin size={16} /> : <TrainFront size={16} />}</span>
-                    <span><strong>{match.label}</strong><small>{match.detail}</small></span>
-                    <ArrowUpRight size={15} className="suggestion-arrow" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+
+      {open && hasQuery && (
+        <div className="omni-dropdown" role="listbox">
+          {flatResults.length === 0 ? (
+            <div className="omni-empty">{t.search.noResults}</div>
           ) : (
-            <div id={listId} role="listbox">
-              <p className="search-empty" role="option" aria-disabled="true">{t('noResults')}</p>
-            </div>
+            <>
+              {stationMatches.length > 0 && (
+                <div className="omni-group">
+                  <div className="omni-group-label">{t.search.stationsGroup}</div>
+                  {stationMatches.map((item, idx) => (
+                    <button
+                      key={`st-${item.id}`}
+                      type="button"
+                      role="option"
+                      aria-selected={activeIndex === idx}
+                      className={`omni-option${activeIndex === idx ? ' is-active' : ''}`}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => handleChoose(item)}
+                    >
+                      <span className="omni-station-badge" style={{ backgroundColor: item.color }}>
+                        {item.code.split(' ')[0]}
+                      </span>
+                      <span className="omni-option-text">
+                        <strong>{item.label}</strong>
+                        <small>{item.detail}</small>
+                      </span>
+                      <TrainFront size={14} className="omni-option-trailing" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {placeMatches.length > 0 && (
+                <div className="omni-group">
+                  <div className="omni-group-label">{t.search.placesGroup}</div>
+                  {placeMatches.map((item, pIdx) => {
+                    const globalIdx = stationMatches.length + pIdx
+                    return (
+                      <button
+                        key={`pl-${item.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={activeIndex === globalIdx}
+                        className={`omni-option${activeIndex === globalIdx ? ' is-active' : ''}`}
+                        onMouseEnter={() => setActiveIndex(globalIdx)}
+                        onClick={() => handleChoose(item)}
+                      >
+                        {item.thumbnail ? (
+                          <img
+                            src={item.thumbnail}
+                            alt=""
+                            className="omni-place-thumb"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="omni-place-icon"><MapPin size={14} /></span>
+                        )}
+                        <span className="omni-option-text">
+                          <strong>{item.label}</strong>
+                          <small>{item.detail}</small>
+                        </span>
+                        <ArrowUpRight size={14} className="omni-option-trailing" />
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
